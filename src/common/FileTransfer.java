@@ -6,38 +6,39 @@ public record FileTransfer(
                 String receiverId,
                 String fileName,
                 long fileSize) {
-        public static Builder builder() {
-                return new Builder();
+
+        public static builder Builder() {
+                return new builder();
         }
 
-        public static class Builder {
-                String transferId;
-                String senderId;
-                String receiverId;
-                String fileName;
-                long fileSize;
+        public static class builder {
+                private String transferId;
+                private String senderId;
+                private String receiverId;
+                private String fileName;
+                private long fileSize;
 
-                public Builder transferId(String transferId) {
+                public builder transferId(String transferId) {
                         this.transferId = transferId;
                         return this;
                 }
 
-                public Builder senderId(String senderId) {
+                public builder senderId(String senderId) {
                         this.senderId = senderId;
                         return this;
                 }
 
-                public Builder receiverId(String receiverId) {
+                public builder receiverId(String receiverId) {
                         this.receiverId = receiverId;
                         return this;
                 }
 
-                public Builder fileName(String fileName) {
+                public builder fileName(String fileName) {
                         this.fileName = fileName;
                         return this;
                 }
 
-                public Builder fileSize(long fileSize) {
+                public builder fileSize(long fileSize) {
                         this.fileSize = fileSize;
                         return this;
                 }

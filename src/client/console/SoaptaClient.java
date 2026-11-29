@@ -13,7 +13,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Queue;
+import java.nio.file.Paths;
+import java.util.Deque;
 import java.util.Scanner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -31,11 +32,19 @@ public class SoaptaClient {
     private final String host;
     private final int port;
     private Socket socket;
+
     private String clientId;
-    private final ConcurrentMap<String, Path> pendingUploads = new ConcurrentHashMap<>();
-    private final Queue<Path> sendQueue = new ConcurrentLinkedDeque<>();
-    private final ConcurrentMap<String, String> pendingDownloads = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Long> pendingDownloadSizes = new ConcurrentHashMap<>();
+    private final Deque<Path> sendQueue;
+    private final ConcurrentMap<String, Path> pendingUploads;
+    private final ConcurrentMap<String, String> pendingDownloads;
+    private final ConcurrentMap<String, Long> pendingDownloadSizes;
+
+    {
+        sendQueue = new ConcurrentLinkedDeque<>();
+        pendingUploads = new ConcurrentHashMap<>();
+        pendingDownloads = new ConcurrentHashMap<>();
+        pendingDownloadSizes = new ConcurrentHashMap<>();
+    }
 
     public SoaptaClient() {
         Scanner sc = new Scanner(System.in);
@@ -65,7 +74,7 @@ public class SoaptaClient {
         try {
             System.out.printf("Connecting to SOAPTA Server (%s:%d)...\n", this.host, this.port);
             this.socket = new Socket();
-            this.socket.connect(new InetSocketAddress(this.host, this.port), 300000);
+            this.socket.connect(new InetSocketAddress(this.host, this.port), 30000);
             try (
                     Scanner sc = new Scanner(System.in);
                     BufferedReader in = new BufferedReader(
@@ -88,65 +97,31 @@ public class SoaptaClient {
                         break;
                     }
                 }
-                System.out.println();
+                // System.out.println();
 
                 // receive message from server
                 Thread.ofPlatform().daemon(true).start(new Runnable() {
                     @Override
                     public void run() {
                         try {
-                            String msgFromServer;
-                            while ((msgFromServer = in.readLine()) != null) {
+                            String serverMsg;
+                            while ((serverMsg = in.readLine()) != null) {
                                 System.out.print("\r\033[K");
-                                System.out.println(msgFromServer);
-
-                                if (msgFromServer.contains("Your assigned ID is: ")) {
-                                    SoaptaClient.this.clientId = msgFromServer
-                                            .substring(msgFromServer.lastIndexOf(" ") + 1).trim();
-                                } else if (msgFromServer.contains("Client ID")) {
-                                    SoaptaClient.this.clientId = msgFromServer
-                                            .substring(msgFromServer.lastIndexOf(":") + 1)
-                                            .trim();
-                                }
-
-                                if (msgFromServer.startsWith("[FILE]")) {
-                                    if (msgFromServer.contains("File request sent to")) {
-                                        String transferId = msgFromServer.substring(
-                                                msgFromServer.lastIndexOf("[ID: ") + 5, msgFromServer.lastIndexOf("]"));
-                                        Path path = sendQueue.poll();
-                                        if (path != null) {
-                                            pendingUploads.put(transferId, path);
-                                        }
-                                    }
-                                    String role = null;
-                                    if (msgFromServer.contains("You accepted the file transfer request")) {
-                                        role = "RECEIVER";
-                                    } else if (msgFromServer.contains("accepted your file transfer request")) {
-                                        role = "SENDER";
-                                    }
-                                    if (role != null) {
-                                        String transferId = msgFromServer.substring(
-                                                msgFromServer.lastIndexOf("[ID: ") + 5, msgFromServer.lastIndexOf("]"));
-                                        if ("RECEIVER".equals(role)) {
-                                            String fName = msgFromServer.substring(
-                                                    msgFromServer.indexOf("for '") + 5,
-                                                    msgFromServer.lastIndexOf("' ("));
-                                            long fileSize = Long.parseLong(
-                                                    msgFromServer.substring(
-                                                            msgFromServer.lastIndexOf("(") + 1,
-                                                            msgFromServer.lastIndexOf("bytes)") - 1));
-                                            pendingDownloads.put(transferId, fName);
-                                            pendingDownloadSizes.put(transferId, fileSize);
-                                        }
-                                        String finalRole = role;
-                                        // open connect to file server
-                                        Thread.ofVirtual().start(() -> connFileServer(transferId, finalRole));
-                                    }
-                                }
-                                if (msgFromServer.contains("Disconnected from server")) {
+                                System.out.println(serverMsg);
+                                // get client id
+                                if (serverMsg.matches("^Client ID\\s{4}:\\s{1}.*")) {
+                                    SoaptaClient.this.clientId = serverMsg.split(":")[1].trim();
+                                } else if (serverMsg.contains("Disconnected from server")) {
                                     break;
+                                } else if (serverMsg.startsWith("[FILE]")) {
+                                    if (serverMsg.contains("File request sent to")) {
+                                        _putPendingUploads(serverMsg);
+                                    } else {
+                                        _acceptFileReq(serverMsg);
+                                    }
+                                } else {
+                                    System.out.print("> ");
                                 }
-                                System.out.print("> ");
                             }
                         } catch (IOException e) {
                             System.out.println("SoapClient: " + e.getMessage());
@@ -165,8 +140,8 @@ public class SoaptaClient {
                     if (input.isEmpty()) {
                         continue;
                     }
-                    if (input.startsWith("/file send ")) {
-                        sendFile(input, out);
+                    if (input.matches("^/file send.*")) {
+                        _sendFile(input, out);
                     } else {
                         out.println(input);
                     }
@@ -179,115 +154,131 @@ public class SoaptaClient {
         }
     }
 
-    /**
-     * send file to file server
-     * 
-     * @param input
-     * @param out
-     */
-    private void sendFile(String input, PrintWriter out) {
-        String subArgs = input.substring("/file send".length()).trim();
-        String[] parts = subArgs.split("\\s+", 2);
-        if (parts.length < 2) {
-            System.out.println("[ERROR] Usage: /file send <clientId> <filePath>");
-            return;
-        }
-        String receiverId = parts[0];
-        String filePath = parts[1];
+    private void _sendFile(String input, PrintWriter out) {
         try {
+            String[] parts = input.substring(("/file send").length() + 1).split("\\s+", 2);
+            if (parts.length < 2) {
+                return;
+            }
+            String receiverId = parts[0];
+            String filePath = parts[1];
+
             File file = new File(filePath);
-            if (!file.exists()) {
-                System.out.println("[ERROR] File does not exist.");
-                return;
-            } else if (file.isDirectory()) {
-                System.out.println("[ERROR] Invalid file path.");
+            if (!file.isFile()) {
                 return;
             }
-            long fileSize = Files.size(file.toPath());
-            if (fileSize > 150L * 1024 * 1024) {
-                System.out.println("[ERROR] File size exceeds the 150 MB limit.");
-                return;
-            } else if (fileSize == 0) {
-                System.out.println("[ERROR] Cannot send an empty file.");
+            long filesize = Files.size(file.toPath());
+            if (filesize <= 0 || filesize > AppConstants.MAX_FILE_SIZE) {
                 return;
             }
-            String fileName = file.getName();
             sendQueue.offer(file.toPath());
-            out.println(String.format("/file send %s %d %s", receiverId, fileSize, fileName));
+            out.println(String.format("/file send %s %d %s", receiverId, filesize, file.getName()));
         } catch (IOException e) {
-            LOGGER.warning(e.getMessage());
+            System.out.println(e.getMessage());
+        } catch (Exception e) {
+            System.out.println(e.getMessage());
         }
     }
 
-    /**
-     * file transfer
-     * 
-     * @param transferId
-     * @param role
-     */
-    private void connFileServer(String transferId, String role) {
-        Socket socket = null;
-        try {
-            socket = new Socket(this.host, 8081);
-            PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
-            out.println(String.format("[%s] %s %s", role, transferId, this.clientId));
+    private void _acceptFileReq(String serverMsg) {
+        String role = null;
+        if (serverMsg.contains("You accepted the file transfer request")) {
+            role = "RECEIVER";
+        } else if (serverMsg.contains("accepted your file transfer request for")) {
+            role = "SENDER";
+        } else if (role == null) {
+            return;
+        }
+
+        final String transferId = serverMsg
+                .substring(serverMsg.lastIndexOf("[ID:") + 4, serverMsg.lastIndexOf("]"))
+                .trim();
+
+        if ("RECEIVER".equals(role)) {
+            long filesize = 0;
+            String fileName = serverMsg.substring(serverMsg.lastIndexOf("for '") + 5, serverMsg.lastIndexOf("' ("));
+            String fileSize = serverMsg.substring(serverMsg.lastIndexOf("(") + 1, serverMsg.lastIndexOf("bytes)"))
+                    .trim();
+            try {
+                filesize = Long.parseLong(fileSize);
+            } catch (NumberFormatException e) {
+                throw new NumberFormatException(e.getMessage());
+            }
+            pendingDownloads.put(transferId, fileName);
+            pendingDownloadSizes.put(transferId, filesize);
+        }
+        final String finalRole = role;
+        if (transferId != null && !transferId.isBlank() && finalRole != null && !finalRole.isBlank()) {
+            Thread.ofVirtual().start(() -> _connFileServer(transferId, finalRole));
+        }
+    }
+
+    private void _putPendingUploads(String serverMsg) {
+        String transferId = serverMsg
+                .substring(serverMsg.lastIndexOf("[ID:") + 4, serverMsg.lastIndexOf("]"))
+                .trim();
+        Path path = sendQueue.poll();
+        if (path != null) {
+            pendingUploads.put(transferId, path);
+        }
+    }
+
+    private void _connFileServer(String transferId, String role) {
+        try (Socket socket = new Socket(this.host, 8081);
+                OutputStream out = socket.getOutputStream();) {
+            // sender header through OutputStream in bytes diractly
+            String header = "[%s] %s %s\n".formatted(role, transferId, this.clientId);
+            out.write(header.getBytes(StandardCharsets.UTF_8));
             out.flush();
 
-            // handle from server
-            // retrieve file
-            if ("RECEIVER".equals(role)) {
-                String fileName = pendingDownloads.remove(transferId);
-                Long fileSize = pendingDownloadSizes.remove(transferId);
-                if (fileName == null || fileSize == null) {
-                    throw new IOException("Missing file transfer information.");
-                }
-                Path savePath = Path.of(System.getProperty("user.home"), "Downloads", transferId + "_" + fileName);
-                try (InputStream in = socket.getInputStream();
-                        OutputStream fos = Files.newOutputStream(savePath)) {
-                    byte[] buffer = new byte[16384];
-                    long remaining = fileSize;
-                    while (remaining > 0) {
-                        int bytesRead = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
-                        if (bytesRead == -1) {
-                            throw new EOFException("File transfer interrupted.");
-                        }
-                        fos.write(buffer, 0, bytesRead);
-                        remaining -= bytesRead;
+            if ("SENDER".equals(role)) {
+                Path path = pendingUploads.remove(transferId);
+                try (InputStream inpStream = Files.newInputStream(path);) {
+                    byte[] bs = new byte[16384];
+                    int bytesRead;
+                    while ((bytesRead = inpStream.read(bs)) != -1) {
+                        out.write(bs, 0, bytesRead);
                     }
-                    fos.flush();
+                    out.flush();
+                } catch (Exception e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if ("RECEIVER".equals(role)) {
+                String fileName = pendingDownloads.remove(transferId);
+                long fileSzie = pendingDownloadSizes.remove(transferId);
+                File file = new File(System.getProperty("user.home"), "Downloads");
+                if (!file.exists()) {
+                    file.mkdir();
+                }
+                long remaining = fileSzie;
+                byte[] bs = new byte[16384];
+                InputStream in = socket.getInputStream();
+                // create new file
+                Path newFilePath = Paths.get(file.toURI());
+                Path targetFile = Files.createFile(newFilePath.resolve(transferId + "_" + fileName));
+                try (OutputStream fileOut = Files.newOutputStream(targetFile)) {
+                    while (remaining > 0) {
+                        int read = in.read(bs, 0, (int) Math.min(bs.length, remaining));
+                        if (read == -1) {
+                            throw new EOFException("[ERROR] File transfer interrupted.");
+                        }
+                        remaining -= read;
+                        fileOut.write(bs, 0, read);
+                    }
+                    fileOut.flush();
                 }
                 System.out.print("\r\033[K");
-                System.out.println("[SYSTEM] Download completed: " + savePath);
+                System.out.println("[SYSTEM] Download completed: " + targetFile);
                 System.out.print("> ");
-            } else if ("SENDER".equals(role)) {
-                Path localPath = pendingUploads.remove(transferId);
-                if (localPath == null) {
-                    System.out.println("[ERROR] Cannot find the file to upload.");
-                    return;
-                }
-                try (InputStream inStream = Files.newInputStream(localPath);
-                        OutputStream outStream = socket.getOutputStream()) {
-                    byte[] buffer = new byte[16384];
-                    int bytesRead;
-                    while ((bytesRead = inStream.read(buffer)) != -1) {
-                        outStream.write(buffer, 0, bytesRead);
-                    }
-                    outStream.flush();
-                }
             }
         } catch (Exception e) {
-            LOGGER.warning(e.getMessage());
-        } finally {
-            try {
-                if (socket != null && !socket.isClosed()) {
-                    socket.close();
-                }
-            } catch (IOException e) {
-            }
+            System.out.println(e.getMessage());
         }
     }
 
     public static void main(String[] args) {
         new SoaptaClient().start();
+        // File file = new File(System.getProperty("user.home"), "Downloads");
+        // System.out.println(file.toURI().toString());
     }
 }
