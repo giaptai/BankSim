@@ -5,7 +5,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -15,7 +14,10 @@ import common.FileTransfer;
 public class FileHandler implements Runnable {
     private final Socket socket;
     private final SoaptaServer server;
-    // private final static
+    private final ChatHub hub;
+    {
+        hub = ChatHub.getInstance();
+    }
 
     public FileHandler(Socket socket, SoaptaServer server) {
         this.socket = socket;
@@ -24,77 +26,60 @@ public class FileHandler implements Runnable {
 
     @Override
     public void run() {
-        ChatHub hub = ChatHub.getInstance();
         String transferId = null;
-        try {
-            DataInputStream in = new DataInputStream(socket.getInputStream());
+        boolean authorized = false;
+        try (
+                DataInputStream in = new DataInputStream(socket.getInputStream());) {
+            int b = 0;
             StringBuilder sb = new StringBuilder();
-            int b;
             while ((b = in.read()) != -1 && b != '\n') {
                 sb.append((char) b);
             }
-
-            // [ROLE] transferId clientId
-            String res = sb.toString().trim();
-            String[] parts = res.split("\\s+");
-            String role = res.substring(parts[0].lastIndexOf("[") + 1, parts[0].lastIndexOf("]"));
+            String[] parts = sb.toString().trim().split("\\s+", 3);
+            if (parts.length < 3 || !parts[0].startsWith("[") || parts[0].lastIndexOf(']') == -1) {
+                return;
+            }
+            String role = parts[0].substring(1, parts[0].lastIndexOf(']'));
             transferId = parts[1];
             String clientId = parts[2];
-
-            FileTransfer transfer = hub.getFileTransfer(transferId);
-            if (transfer == null) {
-                socket.close();
+            FileTransfer ft = hub.getFileTransfer(transferId);
+            if (ft == null) {
                 return;
             }
-            if ("SENDER".equals(role)) {
-                if (!clientId.equals(transfer.senderId())) {
-                    socket.close();
-                    return;
-                }
-            } else if ("RECEIVER".equals(role)) {
-                if (!clientId.equals(transfer.receiverId())) {
-                    socket.close();
-                    return;
-                }
-            } else {
-                socket.close();
-                return;
-            }
-            CompletableFuture<Void> transDoneFuture = hub.getTransferDoneFuture(transferId);
-            if ("RECEIVER".equals(role)) {
-                boolean result = hub.getReceiverSocketFuture(transferId).complete(socket);
-                transDoneFuture.get(60, TimeUnit.SECONDS);
-            } else if ("SENDER".equals(role)) { // send file
+            if ("SENDER".equals(role) && ft.senderId().equals(clientId)) {
+                authorized = true;
                 Socket socketReceiver = hub.getReceiverSocketFuture(transferId).get(60, TimeUnit.SECONDS);
-                OutputStream out = socketReceiver.getOutputStream();
-                long remaining = transfer.fileSize();
-                byte[] data = new byte[16384];
+                byte[] buffer = new byte[16384];
+                long remaining = ft.fileSize();
+                OutputStream outReceiver = socketReceiver.getOutputStream();
                 while (remaining > 0) {
-                    int read = in.read(data, 0, (int) Math.min(data.length, remaining));
-                    // no more data
+                    // đọc dữ liệu gửi tới từ socket kết nối tới file server (sender)
+                    int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
                     if (read == -1) {
                         throw new EOFException("Sender disconnected early");
                     }
-                    out.write(data, 0, read);
+                    // gửi dữ liệu cho socket receiver
+                    outReceiver.write(buffer, 0, read);
                     remaining -= read;
                 }
-                out.flush();
-                transDoneFuture.complete(null);
+                outReceiver.flush();
+                // Without this, the "RECEIVER" thread won't wake up when the file finishes—it
+                // will sit stuck for 60 seconds and throw a TimeoutException.
+                hub.getTransferDoneFuture(transferId).complete(true);
+            } else if ("RECEIVER".equals(role) && ft.receiverId().equals(clientId)) {
+                authorized = true;
+                hub.getReceiverSocketFuture(transferId).complete(socket);
+                hub.getTransferDoneFuture(transferId).get(60, TimeUnit.SECONDS); // keep socket alive
             }
 
-        } catch (ExecutionException | TimeoutException | InterruptedException | IOException e) {
-            if (transferId != null) {
+        } catch (InterruptedException | TimeoutException | IOException | ExecutionException e) {
+            if (authorized && transferId != null) {
                 hub.getTransferDoneFuture(transferId).completeExceptionally(e);
             }
         } finally {
-            try {
-                socket.close();
-            } catch (IOException e) {
-            }
-            if (transferId != null) {
+            if (authorized && transferId != null) {
                 hub.cleanupFileFutures(transferId);
             }
-            transferId = null;
             server.releaseConn();
         }
     }

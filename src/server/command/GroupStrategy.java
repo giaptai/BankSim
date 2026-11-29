@@ -19,9 +19,7 @@ public class GroupStrategy implements CommandStrategy {
             case "create" -> hub.createGroup(sender, payload);
             case "join" -> hub.joinGroup(sender, payload);
             case "leave" -> hub.leaveGroup(sender, payload);
-            case "members" -> {
-                sender.notifyMessage("[SYSTEM] Sorry, this feature is not done yet\n");
-            }
+            case "members" -> hub.memOfmyGroup(sender, payload);
             case "send" -> hub.sendGroupMsg(sender, payload);
             default -> {
                 sender.notifyMessage("[ERROR] Unknown /group command. Type /help for assistance.\n");

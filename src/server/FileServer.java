@@ -5,17 +5,16 @@ import java.net.Socket;
 import common.constants.AppConstants;
 
 public class FileServer extends SoaptaServer {
-
-    private FileServer() {
-        super(8081, AppConstants.MAX_FILE_CONNECTIONS);
+    protected FileServer() {
+        super(8081, AppConstants.MAX_CONNECTIONS);
     }
 
     private static class Holder {
-        private static final FileServer INSTANCE = new FileServer();
+        public static FileServer HOLDER = new FileServer();
     }
 
     public static FileServer getInstance() {
-        return Holder.INSTANCE;
+        return Holder.HOLDER;
     }
 
     @Override

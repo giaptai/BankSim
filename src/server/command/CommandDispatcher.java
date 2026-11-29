@@ -13,7 +13,7 @@ public class CommandDispatcher {
 
     public CommandDispatcher() {
         commands.put("/help", new HelpStrategy());
-        commands.put("/list", new ListUsersStrategy());
+        commands.put("/users", new ListUsersStrategy());
         commands.put("/msg", new PrivateMsgStrategy());
         commands.put("/exit", new ExitStrategy());
         commands.put("/file", new FileStrategy());
