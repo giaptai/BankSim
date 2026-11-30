@@ -48,7 +48,7 @@ public class FileHandler implements Runnable {
             }
             if ("SENDER".equals(role) && ft.senderId().equals(clientId)) {
                 authorized = true;
-                Socket socketReceiver = hub.getReceiverSocketFuture(transferId).get(60, TimeUnit.SECONDS);
+                Socket socketReceiver = hub.getReceiverSocketFuture(transferId).get(120, TimeUnit.SECONDS);
                 byte[] buffer = new byte[16384];
                 long remaining = ft.fileSize();
                 OutputStream outReceiver = socketReceiver.getOutputStream();
@@ -69,7 +69,7 @@ public class FileHandler implements Runnable {
             } else if ("RECEIVER".equals(role) && ft.receiverId().equals(clientId)) {
                 authorized = true;
                 hub.getReceiverSocketFuture(transferId).complete(socket);
-                hub.getTransferDoneFuture(transferId).get(60, TimeUnit.SECONDS); // keep socket alive
+                hub.getTransferDoneFuture(transferId).get(120, TimeUnit.SECONDS); // keep socket alive
             }
 
         } catch (InterruptedException | TimeoutException | IOException | ExecutionException e) {
