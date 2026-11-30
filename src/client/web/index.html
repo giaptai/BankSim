@@ -324,6 +324,7 @@
 
                 ws.onclose = () => {
                     console.log("Disconnected from Bridge");
+                    console.log("Close code:", evt.code, "Reason:", evt.reason, "Clean:", evt.wasClean);
                     document.querySelector('.info').innerHTML = `<span class="status-wrap">
                         <span class="dot disconnected"></span>
                         <span class="status">Offline</span>
@@ -345,6 +346,9 @@
 
                 async function _uploadChunks(file) {
                     for (let offset = 0; offset < file.size; offset += 65536) {
+                        while (ws.bufferedAmount > 1024 * 1024) {
+                            await new Promise(r => setTimeout(r, 20));
+                        }
                         const buf = await file.slice(offset, offset + 65536).arrayBuffer();
                         ws.send(buf);
                     }
@@ -385,7 +389,7 @@
             if (file === undefined) {
                 return;
             }
-            if (file.size === 0 || file.size > 150 * 1024 * 1024) {
+            if (file.size === 0 || file.size > 15 * 1024 * 1024) {
                 return;
             }
             const receiverId = prompt("Enter receiver client ID (e.g. u-1002): ");

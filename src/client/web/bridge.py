@@ -50,6 +50,7 @@ async def handle_client(ws):
                 res = await reader.readline()
                 # fasly value: False, None, 0, 0.0, "", [], {}, set(), tuple()
                 if not res:
+                    print("[BRIDGE] Java TCP connection closed.")
                     break
                 text: str = res.decode("utf-8").rstrip("\r\n")
 
@@ -106,6 +107,7 @@ async def handle_client(ws):
     try:
         await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
     finally:
+        print("[BRIDGE] Closing WebSocket handler.")
         t1.cancel()
         t2.cancel()
         writer.close()
