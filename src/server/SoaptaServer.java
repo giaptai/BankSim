@@ -37,6 +37,7 @@ public abstract class SoaptaServer {
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         this.running = true;
     }
+
     /**
      * run socket server
      */
@@ -65,7 +66,7 @@ public abstract class SoaptaServer {
                 socket.close();
             }
         } catch (Exception e) {
-            LOGGER.warning("Server only handle 5000 connections at the same time");
+            LOGGER.warning("Server only handle " + AppConstants.MAX_CONNECTIONS + " connections at the same time");
             if (permitAcquired) {
                 releaseConn();
             }

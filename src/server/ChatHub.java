@@ -212,7 +212,7 @@ public class ChatHub {
     }
 
     public void memOfmyGroup(TextHandler client, String groupName) {
-        if(groupName.isBlank()){
+        if (groupName.isBlank()) {
             client.notifyMessage("[ERROR] Must have group name");
             return;
         }
@@ -302,7 +302,9 @@ public class ChatHub {
         try {
             filesize = Long.parseLong(fileSize);
             if (filesize > AppConstants.MAX_FILE_SIZE) {
-                sender.notifyMessage(String.format("[SYSTEM] Your file is exceed 150MB!", receiverId));
+                sender.notifyMessage(
+                        String.format("[SYSTEM] Your file is exceed " + (AppConstants.MAX_FILE_SIZE / 1048576L) + "MB!",
+                                receiverId));
                 return;
             }
         } catch (NumberFormatException e) {
