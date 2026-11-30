@@ -1,6 +1,6 @@
 import asyncio
 import re
-from websockets.asyncio.server import serve
+import websockets
 
 PORT_JAVA_TEXT = 8080
 PORT_JAVA_FILE = 8081
@@ -9,13 +9,35 @@ HOST = "127.0.0.1"
 
 
 async def handle_client(ws):
-    state: dict = {"client_id": None, "upload_writter": None, "upload_remaining": 0}
+    state: dict = {"client_id": None, "upload_writer": None, "upload_remaining": 0}
     reader, writer = await asyncio.open_connection(HOST, PORT_JAVA_TEXT)
 
     # receive from browser and send to java
     async def ws_to_tcp():
         try:
             async for msg in ws:
+                if isinstance(msg, bytes):
+                    f_writer = state["upload_writer"]
+                    if f_writer is not None:
+                        f_writer.write(msg)
+                        await f_writer.drain()
+                        state["upload_remaining"] -= len(msg)
+                        if state["upload_remaining"] <= 0:
+                            f_writer.close()
+                            await f_writer.wait_closed()
+                            state["upload_writer"] = None
+                            await ws.send("[SYSTEM] Upload completed.")
+                    continue
+                if msg.startswith("__WEB_UPLOAD_FILE_START__|"):
+                    _, transfer_id, size_str = msg.split("|", 2)
+                    _, f_writer = await asyncio.open_connection(HOST, PORT_JAVA_FILE)
+                    header = f"[SENDER] {transfer_id} {state['client_id']}\n"
+                    f_writer.write(header.encode("utf-8"))
+                    await f_writer.drain()
+                    state["upload_writer"] = f_writer
+                    state["upload_remaining"] = int(size_str)
+                    continue
+
                 writer.write((msg + "\n").encode("utf-8"))
                 await writer.drain()
         except Exception as e:
@@ -30,6 +52,9 @@ async def handle_client(ws):
                 if not res:
                     break
                 text: str = res.decode("utf-8").rstrip("\r\n")
+
+                if "Client ID" in text and ":" in text:
+                    state["client_id"] = text.split(":")[-1].strip()
                 if (
                     text.startswith("[FILE] You accepted the file transfer request")
                     and state["client_id"]
@@ -39,10 +64,12 @@ async def handle_client(ws):
                     )
                     if m:
                         file_name: str = m.group(1)
-                        file_size: bytes = m.group(2)
+                        file_size: int = int(m.group(2))
                         transfer_id: str = m.group(3)
-                        asyncio.create_task(dowload_file(transfer_id, file_name, file_size))
-                await ws.send()
+                        asyncio.create_task(
+                            dowload_file(transfer_id, file_name, file_size)
+                        )
+                await ws.send(text)
         except Exception as e:
             print(f"TCP -> Websocket error: {e}")
 
@@ -63,7 +90,10 @@ async def handle_client(ws):
                     break
                 await ws.send(chunk)
                 remaining -= len(chunk)
-            await ws.send(f"__WEB_DOWNLOAD_FILE_END__|{transfer_id}")
+            if remaining > 0:
+                await ws.send(f"[ERROR] Download interrupted.")
+            else:
+                await ws.send(f"__WEB_DOWNLOAD_FILE_END__|{transfer_id}")
         except Exception as e:
             print(f"Websocket -> File TCP error: {e}")
         finally:
@@ -80,17 +110,14 @@ async def handle_client(ws):
         t2.cancel()
         writer.close()
         await writer.wait_closed()
-
-
-async def file_transfer():
-    header = f"[SENDER]"
-    return
+        if state["upload_writer"] is not None:
+            state["upload_writer"].close()
 
 
 async def main():
-    server = await serve(handle_client, HOST, PORT)
-    print(f"WebSocket Bridge is running at ws://{HOST}:{PORT}")
-    await server.serve_forever()
+    async with websockets.serve(handle_client, HOST, PORT, max_size=1048576):
+        print(f"WebSocket Bridge is running at ws://{HOST}:{PORT}")
+        await asyncio.Future()
 
 
 asyncio.run(main())

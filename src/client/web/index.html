@@ -38,7 +38,8 @@
             display: flex;
             place-items: center;
             justify-content: center;
-            height: 100dvh;
+            min-height: 100dvh;
+            /* padding: 60px 0px; */
         }
 
         .terminal {
@@ -52,6 +53,37 @@
             box-sizing: border-box;
             background-color: var(--primary);
             color: var(--text-secondary);
+            position: relative;
+
+            --terminal-blur: 1.5px;
+        }
+
+        .terminal>div:not(.overlay) {
+            filter: blur(var(--terminal-blur));
+        }
+
+        .overlay {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: var(--primary);
+            opacity: 75%;
+            border-radius: 12px;
+            display: grid;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+            /* backdrop-filter: blur(12px); */
+        }
+
+        .overlay.hidden {
+            display: none;
+        }
+
+        .overlay>button {
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
         }
 
         .header {
@@ -186,6 +218,9 @@
 <body>
     <div class="container">
         <div class="terminal">
+            <div class="overlay">
+                <button name="reconnect" type="button">Reconnect</button>
+            </div>
             <div class="header">
                 <span>SOAPTA</span>
                 <div class="info">
@@ -212,48 +247,124 @@
     <script defer>
         const socket = (() => {
             const SCHEME = location.protocol === 'https:' ? 'wss' : 'ws';
-            const HOST = '127.0.0.1';
-            const PORT = 8082;
-            const ws = new WebSocket(`${SCHEME}://${HOST}:${PORT}`);
+            const isLocal = !location.hostname || location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+            const wsUrl = isLocal ? `${SCHEME}://127.0.0.1:8082` : `${SCHEME}://${location.host}/ws`;
+            let ws;
 
-            ws.onopen = (evt) => {
-                appendLine(`Connected to SOAPTA Bridge!`);
-                appendLine("Enter display name: ");
-            }
-
-            ws.onmessage = (evt) => {
-                console.log("Received:", evt.data);
-                appendLine(evt.data);
-            }
-
-            ws.onclose = () => {
-                console.log("Disconnected from Bridge");
-                document.querySelector('.info').innerHTML = `<span class="status-wrap">
-                        <span class="dot disconnected"></span>
-                        <span class="status">Offline</span>
-                    </span>`;
-            }
-
-            ws.onerror = (error) => {
-                console.error("WebSocket error:", error);
-                document.querySelector('.info').innerHTML = `<span class="status-wrap">
-                        <span class="dot disconnected"></span>
-                        <span class="status">Offline</span>
-                    </span>`;
-            }
-            return ws;
-        })();
-
-        document.querySelector('.composer input[type=text]').addEventListener('keydown', (evt) => {
-            // socket.onmessage(evt.data);
-            if (evt.key === 'Enter') {
-                const command = evt.target.value.trim();
-                if (command && socket.readyState === WebSocket.OPEN) {
+            const connect = () => {
+                if (ws !== undefined && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                    return;
+                }
+                ws = new WebSocket(wsUrl);
+                ws.binaryType = "arraybuffer";
+                let activeDownload = null;
+                ws.onopen = (evt) => {
                     document.querySelector('.info').innerHTML = `<span class="status-wrap">
                         <span class="dot connected"></span>
                         <span class="status">Online</span>
                     </span>`;
-                    socket.send(command);
+
+                    document.querySelector('.overlay').classList.add('hidden');
+                    document.querySelector('.terminal').style.setProperty('--terminal-blur', 'none');
+
+                    appendLine(`Connected to SOAPTA Bridge!`);
+                    appendLine("Enter display name: ");
+                }
+
+
+                ws.onmessage = (evt) => {
+                    if (evt.data instanceof ArrayBuffer) {
+                        if (activeDownload) {
+                            activeDownload.chunks.push(evt.data);
+                        }
+                        return;
+                    }
+                    const msg = evt.data;
+                    if (msg.startsWith("[FILE] File request sent to")) {
+                        const match = msg.match(/\[ID:\s*([^\]]+)\]/)
+                        if (match) {
+                            pendingUploads[match[1]] = uploadQueue.shift();
+                        }
+
+                    } else if (msg.startsWith("[FILE]") && msg.includes("accepted your file transfer request")) {
+                        const parts = msg.match(/\[ID:\s*([^\]]+)\]/)
+                        const tId = parts ? parts[1] : null;
+                        const file = pendingUploads[tId];
+                        if (tId && file) {
+                            socket.ws.send(`__WEB_UPLOAD_FILE_START__|${tId}|${file.size}`);
+                            _uploadChunks(file);
+                            delete pendingUploads[tId];
+                        }
+
+                    } else if (msg.startsWith("__WEB_DOWNLOAD_FILE_START__|")) {
+                        const parts = msg.split("|");
+                        const tId = parts[1];
+                        const fName = parts[2];
+                        activeDownload = {
+                            tId, fName, chunks: []
+                        }
+                        appendLine("[SYSTEM] Downloading...");
+                        return;
+                    } else if (msg.startsWith("__WEB_DOWNLOAD_FILE_END__|")) {
+                        if (activeDownload) {
+                            let blob = new Blob(activeDownload.chunks);
+                            const a = document.createElement("a");
+                            a.href = URL.createObjectURL(blob);
+                            a.download = `${activeDownload.tId}_${activeDownload.fName}`;
+                            a.click();
+                            URL.revokeObjectURL(a.href);
+                            appendLine(`[SYSTEM] Download completed: ${a.download}`);
+                            activeDownload = null;
+                        }
+                        return;
+                    }
+                    console.log("Received:", evt.data);
+                    appendLine(evt.data);
+                }
+
+                ws.onclose = () => {
+                    console.log("Disconnected from Bridge");
+                    document.querySelector('.info').innerHTML = `<span class="status-wrap">
+                        <span class="dot disconnected"></span>
+                        <span class="status">Offline</span>
+                    </span>`;
+                    document.querySelector('.overlay').classList.remove('hidden');
+                    document.querySelector('.terminal').style.removeProperty('--terminal-blur');
+
+                }
+
+                ws.onerror = (error) => {
+                    console.error("WebSocket error:", error);
+                    document.querySelector('.info').innerHTML = `<span class="status-wrap">
+                        <span class="dot disconnected"></span>
+                        <span class="status">Offline</span>
+                    </span>`;
+                    document.querySelector('.overlay').classList.remove('hidden');
+                    document.querySelector('.terminal').style.removeProperty('--terminal-blur');
+                }
+
+                async function _uploadChunks(file) {
+                    for (let offset = 0; offset < file.size; offset += 65536) {
+                        const buf = await file.slice(offset, offset + 65536).arrayBuffer();
+                        ws.send(buf);
+                    }
+                }
+            }
+            connect();
+
+            return {
+                get ws() {
+                    return ws;
+                },
+                connect: connect
+            };
+        })();
+
+        document.querySelector('.composer input[type=text]').addEventListener('keydown', (evt) => {
+            if (evt.key === 'Enter') {
+                const command = evt.target.value.trim();
+                if (command && socket.ws.readyState === WebSocket.OPEN) {
+                    socket.ws.send(command);
                     appendLine(command);
                     evt.target.value = '';
                 }
@@ -261,7 +372,7 @@
         });
         const contentEl = document.querySelector('.content');
         function appendLine(text) {
-            console.log(contentEl.scrollHeight);
+            // console.log(contentEl.scrollHeight);
             contentEl.textContent += text + '\n';
             contentEl.scrollTop = contentEl.scrollHeight;
         }
@@ -271,7 +382,7 @@
         document.querySelector('input[type="file"]').addEventListener('change', function (evt) {
             const file = evt.target.files[0];
             evt.target.value = '';
-            if (file === null) {
+            if (file === undefined) {
                 return;
             }
             if (file.size === 0 || file.size > 150 * 1024 * 1024) {
@@ -281,10 +392,27 @@
             if (!receiverId || !receiverId.trim()) {
                 return;
             }
+            if (socket.ws.readyState !== WebSocket.OPEN) {
+                return;
+            }
             uploadQueue.push(file);
-            const cmd = `file send ${receiverId.trim()} ${file.size} ${file.name}`;
-            socket.send(cmd);
+            const cmd = `/file send ${receiverId.trim()} ${file.size} ${file.name}`;
+            appendLine(cmd);
+            socket.ws.send(cmd);
         });
+
+        // event delegation
+        const btn_reconect = document.querySelector('.overlay');
+
+        btn_reconect.addEventListener('click', (evt) => {
+            // console.log(evt.target);
+            if ('reconnect' === evt.target.name && (
+                socket.ws.readyState === WebSocket.CLOSED ||
+                socket.ws.readyState === WebSocket.CLOSING
+            )) {
+                socket.connect();
+            }
+        })
     </script>
 </body>
 
