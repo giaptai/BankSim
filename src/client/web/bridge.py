@@ -19,25 +19,43 @@ async def handle_client(ws):
                 if isinstance(msg, bytes):
                     f_writer = state["upload_writer"]
                     if f_writer is not None:
-                        f_writer.write(msg)
-                        await f_writer.drain()
-                        state["upload_remaining"] -= len(msg)
-                        if state["upload_remaining"] <= 0:
-                            f_writer.close()
-                            await f_writer.wait_closed()
+                        try:
+                            f_writer.write(msg)
+                            await f_writer.drain()
+                            state["upload_remaining"] -= len(msg)
+                            if state["upload_remaining"] <= 0:
+                                try:
+                                    f_writer.close()
+                                    await f_writer.wait_closed()
+                                except Exception:
+                                    pass
+                                state["upload_writer"] = None
+                                await ws.send("[SYSTEM] Upload completed.")
+                        except Exception as e:
+                            print(f"Upload chunk error: {e}")
                             state["upload_writer"] = None
-                            await ws.send("[SYSTEM] Upload completed.")
+                            state["upload_remaining"] = 0
+                            try:
+                                f_writer.close()
+                            except Exception:
+                                pass
+                            await ws.send("[ERROR] Upload failed.")
                     continue
                 if msg.startswith("__WEB_UPLOAD_FILE_START__|"):
-                    _, transfer_id, size_str = msg.split("|", 2)
-                    _, f_writer = await asyncio.open_connection(HOST, PORT_JAVA_FILE)
-                    header = f"[SENDER] {transfer_id} {state['client_id']}\n"
-                    f_writer.write(header.encode("utf-8"))
-                    await f_writer.drain()
-                    state["upload_writer"] = f_writer
-                    state["upload_remaining"] = int(size_str)
+                    try:
+                        _, transfer_id, size_str = msg.split("|", 2)
+                        _, f_writer = await asyncio.open_connection(HOST, PORT_JAVA_FILE)
+                        header = f"[SENDER] {transfer_id} {state['client_id']}\n"
+                        f_writer.write(header.encode("utf-8"))
+                        await f_writer.drain()
+                        state["upload_writer"] = f_writer
+                        state["upload_remaining"] = int(size_str)
+                    except Exception as e:
+                        print(f"Upload chunk error: {e}")
+                        state["upload_writer"] = None
+                        state["upload_remaining"] = 0
+                        await ws.send("[ERROR] Cannot connect to file server.")
                     continue
-
                 writer.write((msg + "\n").encode("utf-8"))
                 await writer.drain()
         except Exception as e:
@@ -111,13 +129,18 @@ async def handle_client(ws):
         t1.cancel()
         t2.cancel()
         writer.close()
-        await writer.wait_closed()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
         if state["upload_writer"] is not None:
             state["upload_writer"].close()
 
 
 async def main():
-    async with websockets.serve(handle_client, HOST, PORT, max_size=1048576):
+    #ping_interval each 30s bridge send ping package to browser
+    #ping_timeout bridge wait maximum 120s for browser to send a pong package
+    async with websockets.serve(handle_client, HOST, PORT, max_size=1048576, ping_interval=45, ping_timeout=30):
         print(f"WebSocket Bridge is running at ws://{HOST}:{PORT}")
         await asyncio.Future()
 
