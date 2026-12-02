@@ -97,6 +97,38 @@
             font-size: clamp(13px, 1.5dvw + 2px, 16px);
         }
 
+        .header .info {
+            display: flex;
+            column-gap: 16px;
+            align-items: center;
+        }
+
+        .info .theme-color {
+            width: 20px;
+            height: 20px;
+        }
+
+        .info .theme-color>input[type="color"] {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 2px solid var(--second);
+            background: transparent;
+            padding: 0;
+            cursor: pointer;
+        }
+
+        .info .theme-color>input[type="color"]::-webkit-color-swatch {
+            border: none;
+            outline: none;
+            border-radius: 50%;
+        }
+
+        .info .theme-color>input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+            border-radius: 50%;
+        }
+
         .content {
             flex-grow: 1;
             background-color: var(--primary);
@@ -228,6 +260,9 @@
                         <span class="dot"></span>
                         <span class="status">Connected</span>
                     </span>
+                    <span class="theme-color">
+                        <input type="color" name="" title="change theme color" />
+                    </span>
                 </div>
             </div>
             <div class="content"></div>
@@ -245,6 +280,9 @@
     </div>
 
     <script defer>
+        let lastDisplayname = null;
+        let autoRejoin = false;
+
         const socket = (() => {
             const SCHEME = location.protocol === 'https:' ? 'wss' : 'ws';
             const isLocal = !location.hostname || location.hostname === '127.0.0.1' || location.hostname === 'localhost';
@@ -259,18 +297,22 @@
                 ws.binaryType = "arraybuffer";
                 let activeDownload = null;
                 ws.onopen = (evt) => {
-                    document.querySelector('.info').innerHTML = `<span class="status-wrap">
-                        <span class="dot connected"></span>
-                        <span class="status">Online</span>
-                    </span>`;
 
                     document.querySelector('.overlay').classList.add('hidden');
                     document.querySelector('.terminal').style.setProperty('--terminal-blur', 'none');
 
-                    appendLine(`Connected to SOAPTA Bridge!`);
-                    appendLine("Enter display name: ");
-                }
+                    document.querySelector('.status-wrap .dot').className = 'dot connected';
+                    document.querySelector('.status-wrap .status').textContent = 'Online';
 
+                    appendLine(`Connected to SOAPTA Bridge!`);
+                    if (autoRejoin && lastDisplayname) {
+                        autoRejoin = false;
+                        ws.send(lastDisplayname);
+                        appendLine(`[SYSTEM] Rejoined as ${lastDisplayname}`);
+                    } else {
+                        appendLine("Enter display name: ");
+                    }
+                }
 
                 ws.onmessage = (evt) => {
                     if (evt.data instanceof ArrayBuffer) {
@@ -280,6 +322,11 @@
                         return;
                     }
                     const msg = evt.data;
+                    if (!lastDisplayname) {
+                        if (msg.includes("Display name")) {
+                            lastDisplayname = msg.split(":")[1].trim();
+                        }
+                    }
                     if (msg.startsWith("[FILE] File request sent to")) {
                         const match = msg.match(/\[ID:\s*([^\]]+)\]/)
                         if (match) {
@@ -322,13 +369,13 @@
                     appendLine(evt.data);
                 }
 
-                ws.onclose = () => {
+                ws.onclose = (evt) => {
                     console.log("Disconnected from Bridge");
                     console.log("Close code:", evt.code, "Reason:", evt.reason, "Clean:", evt.wasClean);
-                    document.querySelector('.info').innerHTML = `<span class="status-wrap">
-                        <span class="dot disconnected"></span>
-                        <span class="status">Offline</span>
-                    </span>`;
+
+                    document.querySelector('.status-wrap .dot').className = 'dot disconnected';
+                    document.querySelector('.status-wrap .status').textContent = 'Offline';
+
                     document.querySelector('.overlay').classList.remove('hidden');
                     document.querySelector('.terminal').style.removeProperty('--terminal-blur');
 
@@ -336,10 +383,10 @@
 
                 ws.onerror = (error) => {
                     console.error("WebSocket error:", error);
-                    document.querySelector('.info').innerHTML = `<span class="status-wrap">
-                        <span class="dot disconnected"></span>
-                        <span class="status">Offline</span>
-                    </span>`;
+
+                    document.querySelector('.status-wrap .dot').className = 'dot disconnected';
+                    document.querySelector('.status-wrap .status').textContent = 'Offline';
+
                     document.querySelector('.overlay').classList.remove('hidden');
                     document.querySelector('.terminal').style.removeProperty('--terminal-blur');
                 }
@@ -417,6 +464,30 @@
                 socket.connect();
             }
         })
+
+        window.addEventListener("pageshow", (e) => {
+            // The **`persisted`** read-only property indicates if a webpage is loading from a cache.
+            if (e.persisted && (!socket.ws || socket.ws.readyState !== WebSocket.OPEN)) {
+                autoRejoin = true;
+                socket.connect();
+            }
+        });
+
+        // event delegation
+        document.querySelector('.info').addEventListener('input', (evt) => {
+            if (evt.target.matches('input[type="color"]')) {
+                _applyThem(evt.target.value);
+            }
+        })
+
+        function _applyThem(hex) {
+            const root = document.documentElement.style;
+            root.setProperty('--bg', `color-mix(in srgb, ${hex} 6%, #000000)`);
+            root.setProperty('--primary', `color-mix(in srgb, ${hex} 14%, #0b0e13)`);
+            root.setProperty('--second', `color-mix(in srgb, ${hex} 28%, #161b22)`);
+            root.setProperty('--third', `color-mix(in srgb, ${hex} 10%, #090b0f)`);
+            root.setProperty('--text-primary', `color-mix(in srgb, ${hex} 70%, #ffffff)`);
+        }
     </script>
 </body>
 
