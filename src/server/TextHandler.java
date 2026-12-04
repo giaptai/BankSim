@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.logging.Logger;
 
+import common.constants.AppConstants;
 import server.command.CommandDispatcher;
 
 /**
@@ -64,10 +65,17 @@ public class TextHandler implements Runnable {
             this.reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             this.writer = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
 
-            this.displayName = reader.readLine();
-            if (this.displayName == null) {
-                LOGGER.warning("Client disconnected before sending display name");
-                return;
+            while (true) {
+                this.displayName = reader.readLine();
+                if (this.displayName == null) {
+                    LOGGER.warning("Client disconnected before sending display name");
+                    return;
+                } else if (!this.displayName.matches(AppConstants.VALIDATE_DISPLAY_NAME)) {
+                    notifyMessage(
+                            "[ERROR] DisplayName contains characters, number, underscore and hyphen only and length from 2 to 20.");
+                    continue;
+                }
+                break;
             }
 
             // register displayName
