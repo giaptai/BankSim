@@ -71,7 +71,10 @@ async def handle_client(ws):
                     print("[BRIDGE] Java TCP connection closed.")
                     break
                 text: str = res.decode("utf-8").rstrip("\r\n")
-
+                if "[ERROR] DisplayName contains characters" in text:
+                    await ws.send(text)
+                    await ws.send("Re-enter display name: ")
+                    continue
                 if "Client ID" in text and ":" in text:
                     state["client_id"] = text.split(":")[-1].strip()
                 if (
