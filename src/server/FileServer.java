@@ -6,7 +6,7 @@ import common.constants.AppConstants;
 
 public class FileServer extends SoaptaServer {
     protected FileServer() {
-        super(8081, AppConstants.MAX_CONNECTIONS);
+        super(8081, AppConstants.MAX_FILE_CONNECTIONS);
     }
 
     private static class Holder {

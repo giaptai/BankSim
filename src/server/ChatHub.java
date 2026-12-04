@@ -14,6 +14,7 @@ import java.util.logging.Logger;
 
 import common.FileTransfer;
 import common.constants.AppConstants;
+import common.alert.Alert;
 
 /**
  * Manage user status, chat groups, and message coordination.
@@ -97,12 +98,11 @@ public class ChatHub {
 
     public void createGroup(TextHandler client, String groupName) {
         if (!groupName.matches("^[a-zA-Z0-9_-]{2,20}$")) {
-            client.notifyMessage(
-                    "[SYSTEM] Group name must only contain chracter, number, space and length from 2 to 20\n");
+            client.notifyMessage(Alert.VALIDATE_GROUP_NAME.message());
             return;
         }
         if (groups.containsKey(groupName)) {
-            client.notifyMessage("[SYSTEM] This group name already exists!\n");
+            client.notifyMessage(Alert.GROUP_EXSITS.message());
             return;
         }
 
@@ -110,8 +110,8 @@ public class ChatHub {
         members.add(client.getClientId());
         groups.put(groupName, members);
 
-        client.notifyMessage("[SYSTEM] Group '" + groupName + "' created successfully.");
-        client.notifyMessage("[SYSTEM] You have joined group '" + groupName + "'.\n");
+        client.notifyMessage(Alert.GROUP_CREATED_SUCCESSFUL.format(groupName));
+        client.notifyMessage(Alert.JOIN_GROUP_SUCCESSFUL.format(groupName));
 
         LOGGER.info(String.format("Client %s (%s) created %s group", client.getDisplayName(), client.getClientId(),
                 groupName));
@@ -119,34 +119,33 @@ public class ChatHub {
 
     public void joinGroup(TextHandler client, String groupName) {
         if (!groupName.matches("^[\\p{Lower}\\p{Upper}\\d_-]{2,20}$")) {
-            client.notifyMessage(
-                    "[SYSTEM] Group name must only contain chracter, number, space and length from 2 to 20\n");
+            client.notifyMessage(Alert.VALIDATE_GROUP_NAME.message());
             return;
         }
         if (!groups.containsKey(groupName)) {
-            client.notifyMessage("[ERROR] Group '" + groupName + "' does not exist.\n");
+            client.notifyMessage(Alert.GROUP_NOT_EXISTS.format(groupName));
             return;
         }
         Set<String> mems = groups.get(groupName);
         if (mems.contains(client.getClientId())) {
-            client.notifyMessage("[SYSTEM] You are already a member of group '" + groupName + "'.\n");
+            client.notifyMessage(Alert.ALREADY_A_MEMBER.format(groupName));
             return;
         }
         for (String mem : mems) {
             TextHandler receiver = clients.get(mem);
             receiver.notifyMessage(
-                    "[SYSTEM] %s@%s joined '%s'.".formatted(client.getDisplayName(), client.getClientId(), groupName));
+                    Alert.NOTIFY_JOIN_GROUP.format(client.getDisplayName(), client.getClientId(), groupName));
         }
         mems.add(client.getClientId());
         LOGGER.log(Level.INFO, "Client {0}@{1} joined group",
                 new String[] { client.getDisplayName(), client.getClientId() });
-        client.notifyMessage("[SYSTEM] You have joined group '" + groupName + "'.\n");
+        client.notifyMessage(Alert.JOIN_GROUP_SUCCESSFUL.format(groupName));
     }
 
     public void sendGroupMsg(TextHandler client, String groupAndMsg) {
         String[] data = groupAndMsg.split("\\s+", 2);
         if (!groups.containsKey(data[0])) {
-            client.notifyMessage("[ERROR] Group '" + data[0] + "' does not exist.");
+            client.notifyMessage(Alert.GROUP_NOT_EXISTS.format(data[0]));
             return;
         }
         Set<String> mems = groups.get(data[0]);
@@ -196,7 +195,7 @@ public class ChatHub {
                 .map(g -> String.format("- %s (%d members)", g.getKey(), g.getValue().size()))
                 .toList();
         if (groupJoined.isEmpty()) {
-            client.notifyMessage("[SYSTEM] You have not joined any groups yet. Use /group join or /group create.\n");
+            client.notifyMessage(Alert.NOT_JOIN_ANY_GROUP.message());
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -213,12 +212,12 @@ public class ChatHub {
 
     public void memOfmyGroup(TextHandler client, String groupName) {
         if (groupName.isBlank()) {
-            client.notifyMessage("[ERROR] Must have group name");
+            client.notifyMessage(Alert.MUST_HAS_GROUP_NAME.message());
             return;
         }
         List<String> groupJoined = groups.get(groupName).stream().toList();
         if (groupJoined == null) {
-            client.notifyMessage("[SYSTEM] You have not joined this groups yet. Use /group join or /group create.\n");
+            client.notifyMessage(Alert.NOT_JOIN_THIS_GROUP.message());
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -235,25 +234,23 @@ public class ChatHub {
 
     public void leaveGroup(TextHandler client, String groupName) {
         if (!groupName.matches("^[\\p{Lower}\\p{Upper}\\d_-]{2,20}$")) {
-            client.notifyMessage(
-                    "[SYSTEM] Group name must only contain chracter, number, space and length from 2 to 20");
+            client.notifyMessage(Alert.VALIDATE_GROUP_NAME.message());
             return;
         }
         if (!groups.containsKey(groupName)) {
-            client.notifyMessage("[ERROR] Group '" + groupName + "' does not exist.");
+            client.notifyMessage(Alert.GROUP_NOT_EXISTS.format(groupName));
             return;
         }
         Set<String> mems = groups.get(groupName);
         if (mems.contains(client.getClientId())) {
-            client.notifyMessage("[SYSTEM] You left group '" + groupName + "'.");
+            client.notifyMessage(Alert.LEFT_GROUP.format(groupName));
             mems.remove(client.getClientId());
             LOGGER.info(String.format("Client %s (%s) left %s group", client.getDisplayName(), client.getClientId(),
                     groupName));
 
             for (String mem : mems) {
                 TextHandler m = clients.get(mem);
-                m.notifyMessage(
-                        String.format("[SYSTEM] %s@%s left group", client.getDisplayName(), client.getClientId()));
+                m.notifyMessage(Alert.NOTIFY_LEFT_GROUP.format(client.getDisplayName(), client.getClientId()));
             }
 
             if (mems.isEmpty()) {
@@ -261,7 +258,7 @@ public class ChatHub {
                 LOGGER.info("Group '" + groupName + "' was automatically removed (0 members remaining).");
             }
         } else {
-            client.notifyMessage("[ERROR] You are not a member of group '" + groupName + "'.");
+            client.notifyMessage(Alert.NOT_A_MEMBER.format(groupName));
         }
     }
 
@@ -291,20 +288,18 @@ public class ChatHub {
 
         TextHandler receiver = clients.get(receiverId);
         if (receiver == null) {
-            sender.notifyMessage(String.format("[SYSTEM] Receiver ID %s is not exit", receiverId));
+            sender.notifyMessage(Alert.RECEIVER_NOT_EXISTS.format(receiverId));
             return;
         }
         if (receiver.getClientId().equals(sender.getClientId())) {
-            sender.notifyMessage(String.format("[SYSTEM] Cannot send file to yourself", receiverId));
+            sender.notifyMessage(Alert.CANNOT_SEND_TO_YOURSELF.message());
             return;
         }
         long filesize = 0;
         try {
             filesize = Long.parseLong(fileSize);
             if (filesize > AppConstants.MAX_FILE_SIZE) {
-                sender.notifyMessage(
-                        String.format("[SYSTEM] Your file is exceed " + (AppConstants.MAX_FILE_SIZE / 1048576L) + "MB!",
-                                receiverId));
+                sender.notifyMessage(Alert.FILE_EXCEED.message());
                 return;
             }
         } catch (NumberFormatException e) {
@@ -319,57 +314,50 @@ public class ChatHub {
                 .fileSize(filesize)
                 .build();
         pendingFiles.put(transferId, fileTransfer);
-        sender.notifyMessage(String.format("[FILE] File request sent to %s for '%s'. [ID: %s]\n",
-                receiverId, fileName, transferId));
+        sender.notifyMessage(Alert.FILE_REQUEST_SEND.format(receiverId, fileName, transferId));
         receiver.notifyMessage(
-                String.format("[FILE] Incoming file request: %s (%d bytes) | From: %s | Transfer Id: %s\n", fileName,
-                        filesize, sender.getClientId(), transferId));
+                Alert.FILE_INCOMING_REQUEST.format(fileName, filesize, sender.getClientId(), transferId));
     }
 
     public void fileAccept(TextHandler receiver, String args) {
         String transferId = args;
         FileTransfer ft = pendingFiles.get(transferId);
         if (ft == null) {
-            receiver.notifyMessage(String.format("[SYSTEM] file stransfer ID is not exist", ""));
+            receiver.notifyMessage(Alert.TRANSFER_ID_NOT_EXISTS.message());
             return;
         }
         TextHandler sender = clients.get(ft.senderId());
         if (sender == null) {
-            receiver.notifyMessage(String.format("[SYSTEM] Sender ID %s is not exists", ft.senderId()));
+            receiver.notifyMessage(Alert.SENDER_ID_NOT_EXISTS.format(ft.senderId()));
             return;
         }
         if (!ft.receiverId().equals(receiver.getClientId())) {
-            receiver.notifyMessage("[ERROR] You are not the receiver of this file transfer.\n");
+            receiver.notifyMessage(Alert.NOT_RECEIVER_OF_FILETRANSFER.message());
             return;
         }
         sender.notifyMessage(
-                String.format("[FILE] '%s' accepted your file transfer request for '%s'. [ID: %s]\n",
-                        ft.receiverId(), ft.fileName(), ft.transferId()));
-        receiver.notifyMessage(String.format(
-                "[FILE] You accepted the file transfer request from %s for '%s' (%d bytes). [ID: %s]\n",
-                ft.senderId(), ft.fileName(), ft.fileSize(), ft.transferId()));
+                Alert.FILE_ACCEPT.format(ft.receiverId(), ft.fileName(), ft.transferId()));
+        receiver.notifyMessage(
+                Alert.ACCEPT_FILE_REQUEST.format(ft.senderId(), ft.fileName(), ft.fileSize(), ft.transferId()));
     }
 
     public void fileDecline(TextHandler receiver, String args) {
         String transferId = args;
         FileTransfer ft = pendingFiles.get(transferId);
         if (ft == null) {
-            receiver.notifyMessage(String.format("[SYSTEM] file stransfer ID is not exist", ""));
+            receiver.notifyMessage(Alert.TRANSFER_ID_NOT_EXISTS.message());
             return;
         }
         if (!ft.receiverId().equals(receiver.getClientId())) {
-            receiver.notifyMessage("[ERROR] You are not the receiver of this file transfer.\n");
+            receiver.notifyMessage(Alert.NOT_RECEIVER_OF_FILETRANSFER.message());
             return;
         }
 
         pendingFiles.remove(transferId);
 
         TextHandler sender = clients.get(ft.senderId());
-        sender.notifyMessage(String.format("[FILE] '%s' declined your file transfer request for '%s'. [ID: %s]\n",
-                ft.receiverId(), ft.fileName(), ft.transferId()));
-        receiver.notifyMessage(
-                String.format("[FILE] You declined the file transfer request from %s for '%s'. [ID: %s]\n",
-                        ft.senderId(), ft.fileName(), ft.transferId()));
+        sender.notifyMessage(Alert.NOTIFY_FILE_DECLINE.format(ft.receiverId(), ft.fileName(), ft.transferId()));
+        receiver.notifyMessage(Alert.FILE_DECLINE.format(ft.senderId(), ft.fileName(), ft.transferId()));
     }
 
     public void fileRequest(TextHandler client, String args) {

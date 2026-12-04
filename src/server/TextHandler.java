@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.logging.Logger;
 
+import common.alert.Alert;
 import common.constants.AppConstants;
 import server.command.CommandDispatcher;
 
@@ -71,8 +72,7 @@ public class TextHandler implements Runnable {
                     LOGGER.warning("Client disconnected before sending display name");
                     return;
                 } else if (!this.displayName.matches(AppConstants.VALIDATE_DISPLAY_NAME)) {
-                    notifyMessage(
-                            "[ERROR] DisplayName contains characters, number, underscore and hyphen only and length from 2 to 20.");
+                    notifyMessage(Alert.VALIDTAE_DISPLAYNAME.message());
                     continue;
                 }
                 break;
