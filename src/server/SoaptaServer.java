@@ -24,12 +24,12 @@ public abstract class SoaptaServer {
     protected final ExecutorService executor;
     protected volatile boolean running;
 
-    protected SoaptaServer(int port) {
-        this.port = port;
-        this.connLimit = new Semaphore(AppConstants.MAX_CONNECTIONS);
-        this.executor = Executors.newVirtualThreadPerTaskExecutor();
-        this.running = true;
-    }
+    // protected SoaptaServer(int port) {
+    //     this.port = port;
+    //     this.connLimit = new Semaphore(AppConstants.MAX_CONNECTIONS);
+    //     this.executor = Executors.newVirtualThreadPerTaskExecutor();
+    //     this.running = true;
+    // }
 
     protected SoaptaServer(int port, int maxConn) {
         this.port = port;

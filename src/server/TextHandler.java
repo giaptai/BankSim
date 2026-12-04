@@ -8,6 +8,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.logging.Logger;
 
+import common.alert.Alert;
+import common.constants.AppConstants;
 import server.command.CommandDispatcher;
 
 /**
@@ -64,10 +66,16 @@ public class TextHandler implements Runnable {
             this.reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             this.writer = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
 
-            this.displayName = reader.readLine();
-            if (this.displayName == null) {
-                LOGGER.warning("Client disconnected before sending display name");
-                return;
+            while (true) {
+                this.displayName = reader.readLine();
+                if (this.displayName == null) {
+                    LOGGER.warning("Client disconnected before sending display name");
+                    return;
+                } else if (!this.displayName.matches(AppConstants.VALIDATE_DISPLAY_NAME)) {
+                    notifyMessage(Alert.VALIDTAE_DISPLAYNAME.message());
+                    continue;
+                }
+                break;
             }
 
             // register displayName

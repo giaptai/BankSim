@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Logger;
 
 import common.constants.AppConstants;
+import common.alert.Alert;
 
 /**
  * Nhap du lieu toi server
@@ -268,7 +269,7 @@ public class SoaptaClient {
                     fileOut.flush();
                 }
                 System.out.print("\r\033[K");
-                System.out.println("[SYSTEM] Download completed: " + targetFile);
+                System.out.println(Alert.DOWNLOAD_COMPLETE.format(targetFile));
                 System.out.print("> ");
             }
         } catch (Exception e) {
