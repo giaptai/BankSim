@@ -215,6 +215,10 @@ public class ChatHub {
             client.notifyMessage(Alert.MUST_HAS_GROUP_NAME.message());
             return;
         }
+        if (!groups.containsKey(groupName)) {
+            client.notifyMessage(Alert.GROUP_NOT_EXISTS.message());
+            return;
+        }
         List<String> groupJoined = groups.get(groupName).stream().toList();
         if (groupJoined == null) {
             client.notifyMessage(Alert.NOT_JOIN_THIS_GROUP.message());
