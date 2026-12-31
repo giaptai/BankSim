@@ -40,15 +40,17 @@ public class SoaptaClient {
     private final ConcurrentMap<String, String> pendingDownloads;
     private final ConcurrentMap<String, Long> pendingDownloadSizes;
 
+    private final Scanner sc;
+
     {
         sendQueue = new ConcurrentLinkedDeque<>();
         pendingUploads = new ConcurrentHashMap<>();
         pendingDownloads = new ConcurrentHashMap<>();
         pendingDownloadSizes = new ConcurrentHashMap<>();
+        sc = new Scanner(System.in);
     }
 
     public SoaptaClient() {
-        Scanner sc = new Scanner(System.in);
         String ip = "";
         String port = "";
         do {
@@ -68,7 +70,6 @@ public class SoaptaClient {
             this.port = Integer.parseInt(port);
             break;
         } while (true);
-
     }
 
     public void start() {
@@ -77,7 +78,6 @@ public class SoaptaClient {
             this.socket = new Socket();
             this.socket.connect(new InetSocketAddress(this.host, this.port), 30000);
             try (
-                    Scanner sc = new Scanner(System.in);
                     BufferedReader in = new BufferedReader(
                             new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                     PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8)) {
@@ -114,15 +114,17 @@ public class SoaptaClient {
                                     SoaptaClient.this.clientId = serverMsg.split(":")[1].trim();
                                 } else if (serverMsg.contains("Disconnected from server")) {
                                     break;
+                                } else if (serverMsg.startsWith("[FILE_REJECTED]")) {
+                                    sendQueue.poll();
                                 } else if (serverMsg.startsWith("[FILE]")) {
                                     if (serverMsg.contains("File request sent to")) {
                                         _putPendingUploads(serverMsg);
                                     } else {
                                         _acceptFileReq(serverMsg);
                                     }
-                                } else {
-                                    System.out.print("> ");
                                 }
+                                System.out.print("> ");
+                                System.out.flush();
                             }
                         } catch (IOException e) {
                             System.out.println("SoapClient: " + e.getMessage());
@@ -141,7 +143,8 @@ public class SoaptaClient {
                     if (input.isEmpty()) {
                         continue;
                     }
-                    if (input.matches("^/file send.*")) {
+                    // send file private or group
+                    if (input.matches("^/file send.*") || input.matches("^/file group.*")) {
                         _sendFile(input, out);
                     } else {
                         out.println(input);
@@ -157,12 +160,13 @@ public class SoaptaClient {
 
     private void _sendFile(String input, PrintWriter out) {
         try {
-            String[] parts = input.substring(("/file send").length() + 1).split("\\s+", 2);
-            if (parts.length < 2) {
+            String[] parts = input.split("\\s+", 4);
+            if (parts.length != 4) {
                 return;
             }
-            String receiverId = parts[0];
-            String filePath = parts[1];
+            String action = parts[1];
+            String targetId = parts[2];
+            String filePath = parts[3];
 
             File file = new File(filePath);
             if (!file.isFile()) {
@@ -173,7 +177,7 @@ public class SoaptaClient {
                 return;
             }
             sendQueue.offer(file.toPath());
-            out.println(String.format("/file send %s %d %s", receiverId, filesize, file.getName()));
+            out.println(String.format("/file %s %s %d %s", action, targetId, filesize, file.getName()));
         } catch (IOException e) {
             System.out.println(e.getMessage());
         } catch (Exception e) {
@@ -220,7 +224,9 @@ public class SoaptaClient {
                 .trim();
         Path path = sendQueue.poll();
         if (path != null) {
-            pendingUploads.put(transferId, path);
+            for (String id : transferId.split(",")) {
+                pendingUploads.put(id.trim(), path);
+            }
         }
     }
 

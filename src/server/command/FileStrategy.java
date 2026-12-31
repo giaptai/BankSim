@@ -26,6 +26,9 @@ public class FileStrategy implements CommandStrategy {
             case "list":
                 ChatHub.getInstance().fileRequest(sender, subPart);
                 break;
+            case "group":
+                ChatHub.getInstance().fileGroupSend(sender, subPart);
+                break;
             default:
                 sender.notifyMessage("[ERROR] Unknown command. Type /help for assistance.");
                 break;

@@ -1,6 +1,7 @@
 package server;
 
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import common.FileTransfer;
 import common.constants.AppConstants;
@@ -288,22 +290,24 @@ public class ChatHub {
 
         TextHandler receiver = clients.get(receiverId);
         if (receiver == null) {
-            sender.notifyMessage(Alert.RECEIVER_NOT_EXISTS.format(receiverId));
+            sender.notifyMessage(Alert.FILE_REQUEST_REJECTED.format(Alert.RECEIVER_NOT_EXISTS.format(receiverId)));
             return;
         }
         if (receiver.getClientId().equals(sender.getClientId())) {
-            sender.notifyMessage(Alert.CANNOT_SEND_TO_YOURSELF.message());
+            sender.notifyMessage(Alert.FILE_REQUEST_REJECTED.format(Alert.CANNOT_SEND_TO_YOURSELF.message()));
             return;
         }
         long filesize = 0;
         try {
             filesize = Long.parseLong(fileSize);
             if (filesize > AppConstants.MAX_FILE_SIZE) {
-                sender.notifyMessage(Alert.FILE_EXCEED.message());
+                sender.notifyMessage(Alert.FILE_REQUEST_REJECTED.format(Alert.FILE_EXCEED.message()));
                 return;
             }
         } catch (NumberFormatException e) {
-            LOGGER.info(e.getMessage());
+            sender.notifyMessage(
+                    Alert.FILE_REQUEST_REJECTED.format("Invalid file size."));
+            return;
         }
         String transferId = "ft-" + fileCounter.incrementAndGet();
         FileTransfer fileTransfer = FileTransfer.Builder()
@@ -375,5 +379,69 @@ public class ChatHub {
         }
         sb.append("\n");
         client.notifyMessage(sb.toString());
+    }
+
+    public void fileGroupSend(TextHandler client, String args) {
+        String[] parts = args.split("\\s+", 3);
+        String groupId = parts[0];
+        String fileSize = parts[1];
+        String fileName = parts[2];
+
+        if (!groups.containsKey(groupId)) {
+            client.notifyMessage(Alert.FILE_REQUEST_REJECTED.format("Group does not exist."));
+            return;
+        }
+        long filesize = 0;
+        try {
+            filesize = Long.parseLong(fileSize);
+            if (filesize > AppConstants.MAX_FILE_SIZE) {
+                client.notifyMessage(Alert.FILE_REQUEST_REJECTED.format(Alert.FILE_EXCEED.message()));
+                return;
+            }
+        } catch (NumberFormatException e) {
+            client.notifyMessage(
+                    Alert.FILE_REQUEST_REJECTED.format("Invalid file size."));
+            return;
+        }
+        Set<String> mems = groups.get(groupId);
+
+        if (!mems.contains(client.getClientId())) {
+            client.notifyMessage(Alert.FILE_REQUEST_REJECTED.format(Alert.NOT_A_MEMBER.format(groupId)));
+            return;
+        }
+
+        List<TextHandler> receivers = mems.stream()
+                .filter(receiverId -> !receiverId.equals(client.getClientId()))
+                .filter(receiverId -> clients.containsKey(receiverId))
+                .map(receiverId -> clients.get(receiverId))
+                .toList();
+        if (receivers.isEmpty()) {
+            client.notifyMessage(Alert.FILE_REQUEST_REJECTED.format("[ERROR] No other online members in this group."));
+            return;
+        }
+        List<FileTransfer> transfers = new ArrayList<>();
+        for (TextHandler receiver : receivers) {
+            String transferId = "ft-" + fileCounter.incrementAndGet();
+            FileTransfer ft = FileTransfer.Builder()
+                    .transferId(transferId)
+                    .senderId(client.getClientId())
+                    .receiverId(receiver.getClientId())
+                    .fileName(fileName)
+                    .fileSize(filesize)
+                    .build();
+            pendingFiles.put(transferId, ft);
+            transfers.add(ft);
+        }
+        String tranferIds = transfers.stream().map(t -> t.transferId()).collect(Collectors.joining(","));
+        client.notifyMessage(Alert.FILE_REQUEST_GROUP_SEND.format(groupId, tranferIds));
+
+        for (FileTransfer ft : transfers) {
+            TextHandler receiver = clients.get(ft.receiverId());
+            if (receiver == null) {
+                continue;
+            }
+            receiver.notifyMessage(
+                    Alert.FILE_INCOMING_REQUEST.format(ft.fileName(), ft.fileSize(), ft.senderId(), ft.transferId()));
+        }
     }
 }
