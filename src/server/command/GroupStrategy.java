@@ -1,5 +1,6 @@
 package server.command;
 
+import common.alert.Alert;
 import server.ChatHub;
 import server.TextHandler;
 
@@ -10,7 +11,7 @@ public class GroupStrategy implements CommandStrategy {
         ChatHub hub = ChatHub.getInstance();
         String[] commands = args.split("\\s+", 2);
         if (commands.length == 0) {
-            sender.notifyMessage("[ERROR] Unknown /group command. Type /help for assistance.\n");
+            sender.notifyMessage(Alert.UNKNOW_GROUP_COMMAND.message());
         }
         String payload = commands.length > 1 ? commands[1].trim() : "";
         switch (commands[0]) {
@@ -22,7 +23,7 @@ public class GroupStrategy implements CommandStrategy {
             case "members" -> hub.memOfmyGroup(sender, payload);
             case "send" -> hub.sendGroupMsg(sender, payload);
             default -> {
-                sender.notifyMessage("[ERROR] Unknown /group command. Type /help for assistance.\n");
+                sender.notifyMessage(Alert.UNKNOW_GROUP_COMMAND.message());
             }
         }
     }

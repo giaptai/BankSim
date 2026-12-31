@@ -1,5 +1,6 @@
 package server.command;
 
+import common.alert.Alert;
 import server.TextHandler;
 
 public class HelpStrategy implements CommandStrategy {
@@ -29,7 +30,7 @@ public class HelpStrategy implements CommandStrategy {
     @Override
     public void execute(TextHandler sender, String args) {
         if (!args.isBlank()) {
-            sender.notifyMessage("[ERROR] Unknown command. Type /help for assistance.");
+            sender.notifyMessage(Alert.UNKNOW_COMMAND.message());
         }
         sender.notifyMessage(HELP_TEXT);
     }
