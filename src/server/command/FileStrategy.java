@@ -1,5 +1,6 @@
 package server.command;
 
+import common.alert.Alert;
 import server.ChatHub;
 import server.TextHandler;
 
@@ -8,7 +9,7 @@ public class FileStrategy implements CommandStrategy {
     @Override
     public void execute(TextHandler sender, String args) {
         if (args == null || args.isBlank()) {
-            sender.notifyMessage("[ERROR] Usage: /file <send|accept|decline|list>");
+            sender.notifyMessage(Alert.UNKNOW_FILE_COMMAND.message());
             return;
         }
         String[] parts = args.split("\\s+", 2);
@@ -26,8 +27,11 @@ public class FileStrategy implements CommandStrategy {
             case "list":
                 ChatHub.getInstance().fileRequest(sender, subPart);
                 break;
+            case "group":
+                ChatHub.getInstance().fileGroupSend(sender, subPart);
+                break;
             default:
-                sender.notifyMessage("[ERROR] Unknown command. Type /help for assistance.");
+                sender.notifyMessage(Alert.UNKNOW_FILE_COMMAND.message());
                 break;
         }
     }
